@@ -1,7 +1,7 @@
 import './style.css';
 import source from '../content/source.md?raw';
 import { parseSource, typography } from './content.js';
-import { createGL, PALETTES } from './gl.js';
+import { createWorld } from './world/world.js';
 
 const essay = parseSource(source);
 const app = document.getElementById('app');
@@ -68,9 +68,9 @@ const canvas = document.getElementById('gl');
 const progressBar = document.getElementById('progress');
 const counter = document.getElementById('counter');
 
-let gl = null;
+let world = null;
 try {
-  gl = createGL(canvas, { count: isMobile ? 22000 : 70000, maxDpr: isMobile ? 1.5 : 2 });
+  world = createWorld(canvas, { isMobile, reduceMotion });
 } catch (err) {
   document.documentElement.classList.add('no-gl');
   console.warn('WebGL unavailable, showing text only.', err);
@@ -99,17 +99,6 @@ function scrollPosition() {
   return i + f;
 }
 
-const wide = () => window.innerWidth > 900;
-// shift the scene away from the text card so they don't overlap
-function offsetFor(i) {
-  if (i <= 0 || i >= N) return [0, 0];
-  if (!wide()) return [0, 0.8];
-  return [i % 2 === 1 ? 3.4 : -3.4, 0];
-}
-const smooth = (a, b, x) => {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
 
 let S = 0;
 let target = 0;
@@ -139,7 +128,7 @@ function updateChrome(section) {
   progressBar.style.transform = `scaleX(${Math.min(1, window.scrollY / docRange)})`;
   if (section !== lastSection) {
     lastSection = section;
-    const accent = PALETTES[section][1];
+    const accent = world ? world.accent(section) : '#7c6cff';
     document.documentElement.style.setProperty('--accent', accent);
     counter.innerHTML = section === 0 ? '' : `<b>${String(section).padStart(2, '0')}</b> / ${String(N - 1).padStart(2, '0')}`;
   }
@@ -152,33 +141,14 @@ function tick(now) {
   target = scrollPosition();
   S = reduceMotion ? target : S + (target - S) * (1 - Math.exp(-dt * 0.006));
 
-  const a = Math.min(N - 1, Math.floor(S));
-  const f = S - a;
-  const b = Math.min(N - 1, a + 1);
-  const t = a === b ? 0 : smooth(0.75, 1, f);
-  const [ax, ay] = offsetFor(a);
-  const [bx, by] = offsetFor(b);
   const time = reduceMotion ? 0 : now / 1000;
-
-  if (gl) {
-    gl.frame({
-      time,
-      sa: a,
-      sb: b,
-      pa: Math.min(1, f / 0.75),
-      pb: 0,
-      mix: t,
-      offX: ax + (bx - ax) * t,
-      offY: ay + (by - ay) * t,
-      rotY: reduceMotion ? 0 : Math.sin(time * 0.18) * 0.32,
-    }, dt);
-  }
+  if (world) world.render(S, time, dt);
   updateChrome(Math.round(S) >= N ? N - 1 : Math.round(S));
   updateFocus();
   requestAnimationFrame(tick);
 }
 
-window.addEventListener('resize', () => { measure(); gl && gl.resize(); });
+window.addEventListener('resize', () => { measure(); world && world.resize(); });
 window.addEventListener('load', measure);
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(measure);
 measure();
