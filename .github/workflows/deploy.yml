@@ -1,7 +1,6 @@
-# Deploys to GitHub Pages. Each run is named after the commit subject, so keep
-# commit subjects short and meaningful: they become the deploy description.
+# Deploys to GitHub Pages. GitHub titles each run with the commit subject (first
+# line), so keep commit subjects short and meaningful: they are the deploy description.
 name: Deploy to GitHub Pages
-run-name: "Deploy: ${{ github.event.head_commit.message || 'manual run' }}"
 
 on:
   push:
