@@ -161,6 +161,7 @@ footer p { margin: 0 0 0.6em; font-size: inherit; line-height: inherit; }
 footer p:last-child { margin: 0; }
 
 @media (max-width: 900px) {
+  #counter { display: none; }
   .panel { padding: 10vh 4vw; align-items: flex-end; min-height: 125vh; }
   .panel.left, .panel.right { justify-content: center; }
   .card {
