@@ -140,7 +140,6 @@ main { position: relative; z-index: 1; }
   margin: 0;
   font-size: clamp(1.05rem, 1.5vw, 1.25rem);
   line-height: 1.72;
-  hyphens: auto;
   text-wrap: pretty;
 }
 
@@ -164,7 +163,12 @@ footer p:last-child { margin: 0; }
 @media (max-width: 900px) {
   .panel { padding: 10vh 4vw; align-items: flex-end; min-height: 125vh; }
   .panel.left, .panel.right { justify-content: center; }
-  .card { background: rgba(9, 7, 22, 0.72); }
+  .card {
+    background: rgba(9, 7, 22, 0.5);
+    -webkit-backdrop-filter: blur(9px) saturate(1.4);
+    backdrop-filter: blur(9px) saturate(1.4);
+  }
+  .card p { text-shadow: 0 1px 8px rgba(5, 4, 15, 0.9); }
 }
 
 @media (prefers-reduced-motion: reduce) {
