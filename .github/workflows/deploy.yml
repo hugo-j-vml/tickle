@@ -1,5 +1,6 @@
-# Deploys to GitHub Pages. GitHub titles each run with the commit subject (first
-# line), so keep commit subjects short and meaningful: they are the deploy description.
+# Deploys every project folder (any top-level dir with a package.json) to GitHub
+# Pages, each under its own path: /<folder>/. GitHub titles each run with the commit
+# subject (first line), so keep subjects short and meaningful.
 name: Deploy to GitHub Pages
 
 on:
@@ -24,12 +25,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-      - run: npm install --no-audit --no-fund
-      - run: npm run build
+      - name: Build all projects into _site
+        run: |
+          mkdir _site
+          for d in */; do
+            d=${d%/}
+            [ -f "$d/package.json" ] || continue
+            (cd "$d" && npm install --no-audit --no-fund && npm run build)
+            mv "$d/dist" "_site/$d"
+          done
+          [ -f index.html ] && cp index.html _site/ || true
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: dist
+          path: _site
 
   deploy:
     needs: build
