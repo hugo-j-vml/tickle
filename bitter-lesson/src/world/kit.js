@@ -11,6 +11,9 @@ import {
   InstancedMesh,
   CylinderGeometry,
   MeshBasicMaterial,
+  CanvasTexture,
+  SRGBColorSpace,
+  BoxGeometry,
 } from 'three';
 
 export const TIME = { value: 0 }; // shared time uniform, updated once per frame
@@ -71,10 +74,10 @@ export function beams(segments, radius, color) {
   return mesh;
 }
 
-const FOG_V = '#include <fog_pars_vertex>';
-const FOG_F = '#include <fog_pars_fragment>';
+export const FOG_V = '#include <fog_pars_vertex>';
+export const FOG_F = '#include <fog_pars_fragment>';
 
-function shaderMat(uniforms, vertexShader, fragmentShader, extra = {}) {
+export function shaderMat(uniforms, vertexShader, fragmentShader, extra = {}) {
   const m = new ShaderMaterial({
     fog: true,
     uniforms: UniformsUtils.merge([UniformsLib.fog, uniforms]),
@@ -86,7 +89,7 @@ function shaderMat(uniforms, vertexShader, fragmentShader, extra = {}) {
   return m;
 }
 
-const END_F = `
+export const END_F = `
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   #include <fog_fragment>
@@ -189,3 +192,17 @@ export function patch(mat, { uniforms = {}, pars = '', begin = '', color = '' })
 }
 
 export const quat = new Quaternion();
+
+/** Draw onto a canvas and use it as a texture. */
+export function tex(w, h, draw) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new CanvasTexture(c);
+  t.colorSpace = SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+/** A box geometry already moved to (x,y,z), handy for merging furniture. */
+export const bx = (w, h, d, x = 0, y = 0, z = 0) => new BoxGeometry(w, h, d).translate(x, y, z);

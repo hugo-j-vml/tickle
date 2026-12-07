@@ -4,67 +4,10 @@ import {
   CatmullRomCurve3, Curve, Vector3, Color, BackSide, DoubleSide, AdditiveBlending,
 } from 'three';
 import {
-  TIME, clamp, lerp, sstep, poly, rng, dummy, setBeam, beams, neonBox, gridMat, patch,
+  TIME, clamp, lerp, sstep, poly, rng, dummy, setBeam, beams, neonBox, gridMat, patch, shaderMat, FOG_V, FOG_F, END_F,
 } from './kit.js';
 
 const col = (hex) => new Color(hex);
-
-/* ------------------------------------------------------------------ 4: speech tunnel */
-export function envSpeech() {
-  const g = new Group();
-  const RINGS = 75;
-  const PER = 40;
-  const OUT = 15;
-
-  const geo = new BoxGeometry(1.7, 1, 1.3).translate(0, 0.5, 0);
-  const order = { value: 1 };
-  const mat = patch(new MeshBasicMaterial({ color: 0xffffff }), {
-    uniforms: { uOrder: order },
-    pars: 'uniform float uOrder;',
-    begin: `
-      float zz = instanceMatrix[3].z;
-      float hs = fract(sin(dot(instanceMatrix[3].xyz, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-      float ordered = 2.2 + 1.9 * sin(zz * 0.25 - uTime * 2.0);
-      float noisy = 0.3 + 4.6 * fract(hs * 7.0 + floor(uTime * 2.5 + hs * 5.0) * 0.618);
-      float len = mix(noisy, ordered, uOrder);
-      transformed.y *= len;`,
-    color: 'vColor *= 0.35 + 0.65 * clamp(len / 3.6, 0.0, 1.0);',
-  });
-  const bars = new InstancedMesh(geo, mat, RINGS * PER);
-  const c = new Color();
-  let k = 0;
-  for (let j = 0; j < RINGS; j++) {
-    for (let i = 0; i < PER; i++) {
-      const th = (i / PER) * Math.PI * 2;
-      dummy.position.set(Math.cos(th) * OUT, Math.sin(th) * OUT, -j * 2);
-      dummy.rotation.set(0, 0, th + Math.PI / 2);
-      dummy.scale.setScalar(1);
-      dummy.updateMatrix();
-      bars.setMatrixAt(k, dummy.matrix);
-      c.setHSL((0.02 + 0.85 * (j / RINGS) + 0.06 * Math.sin(th * 3)) % 1, 0.95, 0.5);
-      bars.setColorAt(k, c);
-      k++;
-    }
-  }
-  bars.frustumCulled = false;
-  g.add(bars);
-
-  const shell = new Mesh(new CylinderGeometry(15.6, 15.6, 152, 40, 1, true).rotateX(Math.PI / 2).translate(0, 0, -75),
-    new MeshBasicMaterial({ color: 0x1c0a14, side: BackSide }));
-  g.add(shell);
-
-  function update(S) {
-    order.value = 1 - sstep(4.3, 4.85, S);
-  }
-  return {
-    group: g, update, accent: '#ff9f1c',
-    fog: { color: 0x1c0a05, near: 10, far: 95 },
-    cam: (f) => {
-      const p = new Vector3(1.4 * Math.sin(f * 6), 1.4 * Math.cos(f * 5), -150 * f);
-      return { pos: p, look: new Vector3(0, 0, p.z - 30) };
-    },
-  };
-}
 
 /* ------------------------------------------------------------------ 5: vision (hand-built shapes -> conv layers) */
 function cubeEdges(c, s) {
@@ -152,18 +95,20 @@ export function envVision() {
   };
 }
 
-/* ------------------------------------------------------------------ 6: the roller coaster (plateau vs scaling) */
+/* ------------------------------------------------------------------ 7: the roller coaster (up, up, up... then the ocean) */
 const E = (u) => (Math.exp(3.2 * u) - 1) / (Math.exp(3.2) - 1);
-const scaleRail = (u) => new Vector3(3, -10 + 70 * E(u), -220 * u);
-const plateauRail = (u) => new Vector3(-3, -10 + 24 * (1 - Math.exp(-5 * u)), -220 * u);
+export const WATER_Y = -70;
+const scaleY = (u) => -10 + 330 * E(u) - 440 * Math.pow(sstep(0.76, 1, u), 1.5);
+const scaleRail = (u) => new Vector3(3, scaleY(u), -300 * u);
+const plateauRail = (u) => new Vector3(-3, -10 + 24 * (1 - Math.exp(-5 * u)), -300 * u);
 
-function railTube(fn, c0, c1, radius) {
+function railTube(fn, u1, c0, c1, radius) {
   const pts = [];
-  for (let i = 0; i <= 90; i++) pts.push(fn(i / 90));
-  const geo = new TubeGeometry(new CatmullRomCurve3(pts), 240, radius, 8, false);
+  for (let i = 0; i <= 160; i++) pts.push(fn((i / 160) * u1));
+  const geo = new TubeGeometry(new CatmullRomCurve3(pts), 400, radius, 8, false);
   const n = geo.attributes.position.count;
   const colors = new Float32Array(n * 3);
-  const rows = 241;
+  const rows = 401;
   const per = n / rows;
   const a = col(c0), b = col(c1), t = new Color();
   for (let i = 0; i < n; i++) {
@@ -174,57 +119,87 @@ function railTube(fn, c0, c1, radius) {
   return new Mesh(geo, new MeshBasicMaterial({ vertexColors: true }));
 }
 
+function waterMaterial() {
+  return shaderMat(
+    {},
+    /* glsl */ `
+    uniform float uTime; varying float vH; varying vec3 vW;
+    ${FOG_V}
+    void main() {
+      vec3 p = position;
+      float h = 1.6 * sin(p.x * 0.05 + uTime * 0.8) + 1.2 * sin(p.z * 0.07 + uTime * 1.1) + 0.7 * sin((p.x + p.z) * 0.16 - uTime * 1.6);
+      p.y += h; vH = h; vW = p;
+      vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
+      gl_Position = projectionMatrix * mvPosition;
+      #include <fog_vertex>
+    }`,
+    /* glsl */ `
+    varying float vH; varying vec3 vW;
+    ${FOG_F}
+    void main() {
+      vec3 deep = vec3(0.01, 0.10, 0.28), light = vec3(0.10, 0.62, 0.95);
+      vec3 col = mix(deep, light, smoothstep(-2.8, 2.8, vH));
+      float hc = vH * 0.9;
+      float contour = 1.0 - min(abs(fract(hc - 0.5) - 0.5) / max(fwidth(hc), 1e-5), 1.0);
+      vec2 c = vW.xz / 24.0;
+      vec2 g = abs(fract(c - 0.5) - 0.5) / max(fwidth(c), vec2(1e-5));
+      float grid = 1.0 - min(min(g.x, g.y), 1.0);
+      col += vec3(0.35, 0.85, 1.0) * (contour * 0.35 + grid * 0.25);
+      gl_FragColor = vec4(col, 1.0);
+      ${END_F}
+    }`,
+  );
+}
+
 export function envCoaster() {
   const g = new Group();
-  g.add(railTube(scaleRail, 0xff3d81, 0x00e5ff, 0.5));
-  g.add(railTube(plateauRail, 0xffb703, 0xffe08a, 0.5));
+  g.add(railTube(scaleRail, 0.96, 0xff3d81, 0x00e5ff, 0.55));
+  g.add(railTube(plateauRail, 1, 0xffb703, 0xffe08a, 0.55));
 
-  // pylons down to the floor + ties
-  const FLOOR = -45;
   const pyl = [];
-  for (let i = 0; i <= 44; i++) {
+  for (let i = 0; i <= 56; i++) {
     for (const fn of [scaleRail, plateauRail]) {
-      const p = fn(i / 44);
-      pyl.push([new Vector3(p.x, FLOOR, p.z), p]);
+      const p = fn((i / 56) * 0.92);
+      if (p.y > WATER_Y + 3) pyl.push([new Vector3(p.x, WATER_Y, p.z), p]);
     }
   }
-  g.add(beams(pyl, 0.12, 0x6a4cff));
+  g.add(beams(pyl, 0.14, 0x6a4cff));
   const ties = [];
-  for (let i = 0; i <= 110; i++) {
-    const p = scaleRail(i / 110);
+  for (let i = 0; i <= 150; i++) {
+    const p = scaleRail((i / 150) * 0.72);
     ties.push([new Vector3(p.x - 1.4, p.y, p.z), new Vector3(p.x + 1.4, p.y, p.z)]);
-    const q = plateauRail(i / 110);
+    const q = plateauRail(i / 150);
     ties.push([new Vector3(q.x - 1.4, q.y, q.z), new Vector3(q.x + 1.4, q.y, q.z)]);
   }
   g.add(beams(ties, 0.1, 0xffffff));
 
   // four gates: the four observations
-  const gateCols = [0xffb703, 0xff7a59, 0xff3d81, 0xb967ff];
-  gateCols.forEach((cHex, i) => {
-    const u = 0.2 + i * 0.2;
-    const p = scaleRail(u);
-    const ahead = scaleRail(u + 0.01);
+  [0xffb703, 0xff7a59, 0xff3d81, 0xb967ff].forEach((cHex, i) => {
+    const u = 0.14 + i * 0.16;
+    const off = new Vector3(-1, 2, 0);
+    const p = scaleRail(u).add(off);
     const m = new Mesh(new TorusGeometry(8, 0.45, 8, 48), new MeshBasicMaterial({ color: cHex }));
-    m.position.copy(p).add(new Vector3(-1, 2, 0));
-    m.lookAt(ahead.clone().add(new Vector3(-1, 2, 0)));
+    m.position.copy(p);
+    m.lookAt(scaleRail(u + 0.01).add(off));
     g.add(m);
   });
 
-  const floor = new Mesh(new PlaneGeometry(700, 700).rotateX(-Math.PI / 2).translate(0, FLOOR, -110),
-    gridMat({ color: 0xff3d81, bg: 0x14060e, repeat: [70, 70], glow: 0.7 }));
-  g.add(floor);
+  const sea = new Mesh(new PlaneGeometry(1600, 1600, 220, 220).rotateX(-Math.PI / 2).translate(0, WATER_Y, -150), waterMaterial());
+  sea.frustumCulled = false;
+  g.add(sea);
 
   return {
     group: g, update() {}, accent: '#ff3d81',
-    fog: { color: 0x14060e, near: 40, far: 330 },
+    fog: { color: 0x241048, near: 60, far: 520 },
     cam: (f) => {
       const p = scaleRail(f).add(new Vector3(0, 2.4, 0));
-      const ahead = scaleRail(f + 0.07).add(new Vector3(0, 1.5, 0));
-      return { pos: p, look: ahead };
+      const lu = Math.min(f + 0.05, 1);
+      const look = scaleRail(lu).add(new Vector3(0, 1.5, 0));
+      look.y -= Math.max(0, f + 0.05 - 1) * 900;
+      return { pos: p, look };
     },
   };
 }
-
 /* ------------------------------------------------------------------ 7: helix (search + learning merge) */
 const HL = 170;
 const hel = (z) => {
@@ -257,105 +232,15 @@ function strandTube(sign, cA) {
   return new Mesh(geo, new MeshBasicMaterial({ vertexColors: true }));
 }
 
-export function envHelix() {
-  const g = new Group();
+export function buildHelix() {
   const h = new Group();
-  g.add(h);
   h.add(strandTube(1, 0x00e5ff), strandTube(-1, 0xff3dcb));
-
   const rungs = [];
   for (let z = -2; z > -HL; z -= 2.5) {
     const a = strandPt(z, 1), b = strandPt(z, -1);
     if (a.distanceTo(b) > 0.8) rungs.push([a, b]);
   }
   h.add(beams(rungs, 0.22, 0xb967ff));
-
-  // a faint outer tunnel so it reads as a space, not just a ribbon
-  const shell = new Mesh(new CylinderGeometry(18, 18, HL + 20, 32, 1, true).rotateX(Math.PI / 2).translate(0, 0, -HL / 2),
-    gridMat({ color: 0x5b4cff, bg: 0x060a1c, repeat: [32, 34], glow: 0.25 }));
-  shell.material.side = BackSide;
-  g.add(shell);
-
-  function update(S, time) {
-    h.rotation.z = time * 0.12 + S * 0.5;
-  }
-  return {
-    group: g, update, accent: '#b967ff',
-    fog: { color: 0x060a1c, near: 12, far: 120 },
-    cam: (f) => {
-      const p = new Vector3(1.2 * Math.cos(f * 8), 1.2 * Math.sin(f * 8), -HL * f);
-      return { pos: p, look: new Vector3(0, 0, p.z - 30) };
-    },
-  };
+  return h;
 }
-
-/* ------------------------------------------------------------------ 8: the knot draws itself */
-class Knot extends Curve {
-  getPoint(t, target = new Vector3()) {
-    const ph = t * Math.PI * 2;
-    const r = 26 + 9 * Math.cos(7 * ph);
-    return target.set(r * Math.cos(3 * ph), r * Math.sin(3 * ph), 9 * Math.sin(7 * ph));
-  }
-}
-
-export function envFinale() {
-  const g = new Group();
-  const centre = new Group();
-  centre.position.set(0, 0, -70);
-  g.add(centre);
-
-  const curve = new Knot();
-  const TUB = 1200, RAD = 10;
-  const geo = new TubeGeometry(curve, TUB, 1.9, RAD, true);
-  const n = geo.attributes.position.count;
-  const per = n / (TUB + 1);
-  const colors = new Float32Array(n * 3);
-  const t = new Color();
-  for (let i = 0; i < n; i++) {
-    t.setHSL((Math.floor(i / per) / TUB) * 3 % 1, 0.9, 0.58);
-    colors.set([t.r, t.g, t.b], i * 3);
-  }
-  geo.setAttribute('color', new BufferAttribute(colors, 3));
-  const knot = new Mesh(geo, new MeshBasicMaterial({ vertexColors: true }));
-  centre.add(knot);
-
-  const agent = new Group();
-  agent.add(new Mesh(new SphereGeometry(2.4, 20, 14), new MeshBasicMaterial({ color: 0xffffff })));
-  agent.add(new Mesh(new SphereGeometry(6, 20, 14), new MeshBasicMaterial({ color: 0xff9bf0, transparent: true, opacity: 0.25, blending: AdditiveBlending, depthWrite: false })));
-  centre.add(agent);
-
-  // drifting debris: the many things we did not build in
-  const r = rng(5);
-  const deb = new InstancedMesh(new OctahedronGeometry(1.4), new MeshBasicMaterial({ color: 0xffffff }), 160);
-  const hsl = new Color();
-  for (let i = 0; i < 160; i++) {
-    const a = r() * 6.28, b = Math.acos(2 * r() - 1), rad = 55 + r() * 70;
-    dummy.position.set(rad * Math.sin(b) * Math.cos(a), rad * Math.cos(b) * 0.6, rad * Math.sin(b) * Math.sin(a));
-    dummy.rotation.set(r() * 6, r() * 6, r() * 6);
-    dummy.scale.setScalar(0.5 + r() * 1.6);
-    dummy.updateMatrix();
-    deb.setMatrixAt(i, dummy.matrix);
-    hsl.setHSL(r(), 0.8, 0.6);
-    deb.setColorAt(i, hsl);
-  }
-  deb.frustumCulled = false;
-  centre.add(deb);
-
-  const indexPerSeg = RAD * 6;
-  const tmp = new Vector3();
-  function update(S, time) {
-    const rev = sstep(8.0, 8.85, S);
-    geo.setDrawRange(0, Math.max(3, Math.floor(rev * TUB)) * indexPerSeg);
-    curve.getPoint(rev % 1, tmp);
-    agent.position.copy(tmp);
-    agent.visible = rev < 0.999;
-    centre.rotation.y = time * 0.05;
-    deb.rotation.y = -time * 0.02;
-  }
-  const pos = poly([[0, 0, 0, 0], [0.5, 65, 18, -10], [1, -45, 28, -185]]);
-  return {
-    group: g, update, accent: '#ff6ec4',
-    fog: { color: 0x0a0414, near: 40, far: 420 },
-    cam: (f) => ({ pos: pos(f), look: new Vector3(0, 0, -70) }),
-  };
-}
+export const HELIX_LENGTH = HL;

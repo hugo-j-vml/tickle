@@ -3,8 +3,10 @@ import {
   AmbientLight, DirectionalLight,
 } from 'three';
 import { TIME, clamp, lerp, sstep } from './kit.js';
-import { envCube, envChute, envChess, envGo } from './envsA.js';
-import { envSpeech, envVision, envCoaster, envHelix, envFinale } from './envsB.js';
+import { envChess, envGo } from './envsA.js';
+import { envVision, envCoaster } from './envsB.js';
+import { envClassroom, envMoore, envLibrary } from './envsC.js';
+import { envBabel, envOcean, envShoal } from './envsD.js';
 
 const STEPS = 10; // camera keyframes per section
 
@@ -21,7 +23,7 @@ export function createWorld(canvas, { isMobile, reduceMotion }) {
   rim.position.set(-0.7, 0.2, -0.6);
   scene.add(key, rim);
 
-  const envs = [envCube(), envChute(), envChess(), envGo(), envSpeech(), envVision(), envCoaster(), envHelix(), envFinale()];
+  const envs = [envClassroom(), envMoore(), envLibrary(), envChess(), envGo(), envBabel(), envVision(), envCoaster(), envOcean(), envShoal()];
   const N = envs.length;
 
   // Chain the environments: each one starts where the previous one's camera path ends.
@@ -114,7 +116,7 @@ export function createWorld(canvas, { isMobile, reduceMotion }) {
     camera.position.copy(pos);
     camera.lookAt(look);
     const portrait = camera.aspect < 1;
-    camera.fov = (portrait ? 74 : 62) + falling * 18 + sstep(6.5, 7.0, S) * (1 - sstep(7.0, 7.3, S)) * 12;
+    camera.fov = (portrait ? 74 : 62) + falling * 18 + sstep(7.7, 7.95, S) * (1 - sstep(7.97, 8.06, S)) * 14;
     camera.updateProjectionMatrix();
 
     // fog / sky: cross-fade between neighbouring environments, thicken at the seam

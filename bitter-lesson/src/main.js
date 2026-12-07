@@ -26,21 +26,23 @@ heroInner.lastChild.setAttribute('aria-hidden', 'true');
 hero.append(heroInner);
 app.append(hero);
 
-const panels = essay.paras.map((text, i) => {
+// The long first paragraph is split in two at "Seeking an improvement" so each half gets its own world.
+const chunks = [];
+essay.paras.forEach((text, i) => {
+  const cut = i === 0 ? text.indexOf('Seeking an improvement') : -1;
+  if (cut > 0) chunks.push(text.slice(0, cut).trim(), text.slice(cut).trim());
+  else chunks.push(text);
+});
+
+const panels = chunks.map((text, i) => {
   const sec = el('section', 'panel ' + (i % 2 === 0 ? 'left' : 'right'));
-  const card = el('div', 'card');
+  const card = el('div', 'card focus');
   const p = document.createElement('p');
-  const shown = typography(text);
-  if (i === 0) {
-    // Split into sentences without altering the text or its whitespace.
-    card.classList.add('focus');
-    shown.split(/(?<=[.!?])(\s+)/).forEach((tok) => {
-      if (/^\s+$/.test(tok)) p.append(tok);
-      else p.append(el('span', 's', tok));
-    });
-  } else {
-    p.textContent = shown;
-  }
+  // Split into sentences (for the focus highlight) without altering the text or its whitespace.
+  typography(text).split(/(?<=[.!?])(\s+)/).forEach((tok) => {
+    if (/^\s+$/.test(tok)) p.append(tok);
+    else p.append(el('span', 's', tok));
+  });
   card.append(p);
   sec.append(card);
   app.append(sec);
@@ -76,7 +78,7 @@ try {
   console.warn('WebGL unavailable, showing text only.', err);
 }
 
-// scene i covers section i (0 = hero, 1..8 = paragraphs)
+// scene i covers section i (0 = hero, then one per chunk of the essay)
 const sections = [hero, ...panels];
 const N = sections.length;
 let tops = [];

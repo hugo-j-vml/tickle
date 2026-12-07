@@ -10,138 +10,6 @@ import {
 
 const col = (hex) => new Color(hex);
 
-/* ------------------------------------------------------------------ 0: cube room */
-export function envCube() {
-  const g = new Group();
-  const N = 9;
-  const T = 28 / N;
-
-  const wallMat = gridMat({ color: 0x7a6cff, bg: 0x080620, repeat: [14, 14], glow: 1.0 });
-  const wall = (pos, rot) => {
-    const m = new Mesh(new PlaneGeometry(28, 28), wallMat);
-    m.position.set(...pos);
-    m.rotation.set(...rot);
-    g.add(m);
-  };
-  wall([0, 0, -14], [0, 0, 0]);
-  wall([-14, 0, 0], [0, Math.PI / 2, 0]);
-  wall([14, 0, 0], [0, -Math.PI / 2, 0]);
-  wall([0, 14, 0], [Math.PI / 2, 0, 0]);
-
-  // glowing edge beams of the cube (no floor edges: the floor is about to go)
-  const beamMat = new MeshBasicMaterial({ color: 0xa79bff });
-  const edge = (w, h, d, x, y, z) => {
-    const m = new Mesh(new BoxGeometry(w, h, d), beamMat);
-    m.position.set(x, y, z);
-    g.add(m);
-  };
-  for (const sx of [-14, 14]) {
-    for (const sz of [-14, 14]) edge(0.35, 28, 0.35, sx, 0, sz);
-    edge(0.35, 0.35, 28, sx, 14, 0);
-  }
-  edge(28, 0.35, 0.35, 0, 14, -14);
-  edge(28, 0.35, 0.35, 0, 14, 14);
-
-  const light = new Mesh(new PlaneGeometry(10, 10), new MeshBasicMaterial({ color: 0xd9d3ff, fog: false }));
-  light.rotation.x = Math.PI / 2;
-  light.position.y = 13.9;
-  g.add(light);
-
-  // floor tiles, instanced; they fall away as you scroll
-  const tiles = new InstancedMesh(new BoxGeometry(T * 0.94, 0.6, T * 0.94), neonBox({ fill: 0x0b0a28, width: 0.05, glow: 1.4 }), N * N);
-  tiles.frustumCulled = false;
-  const tile = [];
-  const r = rng(7);
-  const c1 = col(0x00e5ff);
-  const c2 = col(0xff3d81);
-  for (let i = 0; i < N; i++) {
-    for (let j = 0; j < N; j++) {
-      const k = i * N + j;
-      const x = (i - (N - 1) / 2) * T;
-      const z = (j - (N - 1) / 2) * T;
-      tiles.setColorAt(k, c1.clone().lerp(c2, (i + j) / (2 * N - 2)));
-      const d = Math.hypot(x, z);
-      tile.push({
-        x, z,
-        delay: (d / 20) * 0.2 + r() * 0.04,
-        ax: r() - 0.5, az: r() - 0.5, spin: 2 + r() * 4,
-        dx: x * 0.12, dz: z * 0.12,
-      });
-    }
-  }
-  g.add(tiles);
-
-  const FLOOR = -14.3;
-  function update(S) {
-    if (S > 2) return;
-    for (let k = 0; k < tile.length; k++) {
-      const t = tile[k];
-      const f = Math.max(0, S - 0.34 - t.delay);
-      dummy.position.set(t.x + t.dx * f * 6, FLOOR - 320 * f * f, t.z + t.dz * f * 6);
-      dummy.rotation.set(t.ax * f * t.spin, 0, t.az * f * t.spin);
-      dummy.scale.setScalar(f > 0.9 ? 0 : 1);
-      dummy.updateMatrix();
-      tiles.setMatrixAt(k, dummy.matrix);
-    }
-    tiles.instanceMatrix.needsUpdate = true;
-  }
-
-  const pos = poly([[0, 0, -8, 13], [0.45, 0, -7, 5], [0.72, 0, -12, 2], [1, 0, -22, 0]]);
-  const look = poly([[0, 0, -7, -6], [0.45, 0, -13, 0], [0.75, 0, -30, -1], [1, 0, -35, -2]]);
-  return {
-    group: g, update, accent: '#7a6cff',
-    fog: { color: 0x080620, near: 18, far: 70 },
-    cam: (f) => ({ pos: pos(f), look: look(f) }),
-  };
-}
-
-/* ------------------------------------------------------------------ 1: chute (Moore's law) */
-export function envChute() {
-  const g = new Group();
-  const R = 7;
-  const wall = new Mesh(
-    new CylinderGeometry(R, R, 100, 48, 1, true),
-    gridMat({ color: 0xff3d81, bg: 0x12031c, repeat: [24, 1], axes: [1, 0], glow: 0.9, pulse: 1 }),
-  );
-  wall.material.side = BackSide;
-  wall.position.y = -50;
-  g.add(wall);
-
-  // ring spacing shrinks geometrically: exponentially more "compute" per metre of fall
-  const COUNT = 66;
-  const rings = new InstancedMesh(
-    new TorusGeometry(R - 0.1, 0.13, 6, 48).rotateX(Math.PI / 2),
-    new MeshBasicMaterial({ color: 0xffffff }),
-    COUNT,
-  );
-  let y = -2;
-  let gap = 4.3;
-  const a = col(0xffb703), b = col(0xff3d81), c = col(0x00e5ff);
-  for (let j = 0; j < COUNT; j++) {
-    dummy.position.set(0, y, 0);
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.setScalar(1);
-    dummy.updateMatrix();
-    rings.setMatrixAt(j, dummy.matrix);
-    const t = j / (COUNT - 1);
-    rings.setColorAt(j, t < 0.5 ? a.clone().lerp(b, t * 2) : b.clone().lerp(c, t * 2 - 1));
-    y -= gap;
-    gap *= 0.96;
-  }
-  rings.frustumCulled = false;
-  g.add(rings);
-
-  const pos = poly([[0, 0, -8, 0], [0.25, 0, -17, 0], [0.5, 0, -38, 0], [0.75, 0, -68, 0], [1, 0, -104, 0]]);
-  return {
-    group: g, update() {}, accent: '#ff3d81',
-    fog: { color: 0x12031c, near: 6, far: 55 },
-    cam: (f) => {
-      const p = pos(f);
-      return { pos: p, look: p.clone().add(new Vector3(0, -26, -2.5)) };
-    },
-  };
-}
-
 /* ------------------------------------------------------------------ 2: chess hall + search tree */
 function lathe(points, seg = 28) {
   return new LatheGeometry(points.map(([r, y]) => new Vector2(r, y)), seg);
@@ -252,7 +120,7 @@ export function envChess() {
   g.add(tree);
 
   function update(S) {
-    reveal.value = sstep(2.3, 2.95, S);
+    reveal.value = sstep(3.3, 3.95, S);
   }
 
   const pos = poly([
@@ -364,7 +232,7 @@ export function envGo() {
   g.add(W, B);
 
   function update(S) {
-    grow.value = sstep(3.0, 3.7, S);
+    grow.value = sstep(4.0, 4.7, S);
   }
 
   const posAt = (f) => {
